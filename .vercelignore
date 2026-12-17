@@ -1,0 +1,14 @@
+.env*
+.streamlit
+.devcontainer
+app.py
+requirements.txt
+tests
+test-results
+benchmark
+playwright-report
+*.log
+docs
+.git
+.next
+node_modules

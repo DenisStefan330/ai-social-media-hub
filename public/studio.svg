@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 350">
+<defs>
+<linearGradient id="purple" x1="0" x2=".86" y2="1"><stop stop-color="#b57bff"/><stop offset=".46" stop-color="#5a30b2"/><stop offset="1" stop-color="#26184f"/></linearGradient>
+<linearGradient id="glass" x2=".93" y2=".6"><stop stop-color="#a667ef" stop-opacity=".62"/><stop offset=".45" stop-color="#7853db" stop-opacity=".17"/><stop offset="1" stop-color="#642fde" stop-opacity=".36"/></linearGradient>
+<linearGradient id="paper" x2=".8" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#beb1ff"/></linearGradient>
+<linearGradient id="photo" x2=".3" y2="1"><stop stop-color="#e0baff"/><stop offset="1" stop-color="#8c63ff"/></linearGradient>
+<linearGradient id="border" x2=".7" y2="1"><stop stop-color="#f8eaff"/><stop offset="1" stop-color="#a07aff" stop-opacity=".26"/></linearGradient>
+<filter id="shadow" x="-60%" y="-60%" width="240%" height="240%"><feDropShadow dx="3" dy="12" stdDeviation="13" flood-color="#0a0224" flood-opacity=".65"/></filter>
+<radialGradient id="glow"><stop stop-color="#a26aff" stop-opacity=".5"/><stop offset="1" stop-color="#572fad" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="225" cy="210" rx="227" ry="134" fill="url(#glow)"/>
+<g transform="rotate(13 250 170)" stroke="url(#border)" stroke-width="1.5">
+<rect x="187" y="13" width="247" height="218" rx="23" fill="url(#glass)" opacity=".55"/>
+<rect x="206" y="54" width="196" height="186" rx="17" fill="url(#purple)" filter="url(#shadow)"/>
+<path d="M231 84h141M231 102h103" stroke="#d7bbff" stroke-width="8" opacity=".56" stroke-linecap="round"/>
+<rect x="88" y="110" width="320" height="160" rx="21" fill="url(#glass)" filter="url(#shadow)"/>
+<g filter="url(#shadow)"><rect x="154" y="122" width="180" height="181" rx="16" fill="#8061e1"/><rect x="153" y="118" width="180" height="181" rx="16" fill="url(#paper)" stroke="#eee6ff"/>
+<rect x="176" y="141" width="110" height="67" rx="7" fill="url(#photo)" stroke="none"/>
+<path d="M177 206l33-44q4-6 10 0l18 19 9-10q4-5 9 1l29 35z" fill="url(#purple)" stroke="none"/><circle cx="254" cy="155" r="6" fill="#9962ed" stroke="none"/>
+<path d="M181 229h119M181 246h119M181 263h76" stroke="#9272ee" stroke-width="8" stroke-linecap="round"/></g>
+<g filter="url(#shadow)"><rect x="383" y="137" width="73" height="73" rx="16" fill="url(#purple)"/>
+<path fill="white" stroke="none" d="M423 150q2 18 20 20-18 2-20 20-2-18-20-20 18-2 20-20m-16 29q2 9 11 11-9 2-11 11-2-9-11-11 9-2 11-11m-6-27q1 6 7 7-6 1-7 7-1-6-7-7 6-1 7-7"/></g></g></svg>
