@@ -1,3 +1,4 @@
+import { cfModels, displayNames } from "./vision";
 import { z } from "zod";
 export const networks = [
   "instagram",
@@ -27,6 +28,7 @@ export const modes = [
   "Nexus Fast",
 ] as const;
 export const names: Record<string, string> = {
+  ...displayNames,
   "openai/gpt-oss-20b": "GPT-OSS 20B",
   "openai/gpt-oss-120b": "GPT-OSS 120B",
   "qwen/qwen3.8-27b": "Qwen 3.8 27B",
@@ -34,6 +36,7 @@ export const names: Record<string, string> = {
   "Qwen/Qwen-Image": "Qwen Image",
 };
 export const imageModels = [
+  ...cfModels,
   "black-forest-labs/FLUX.1-schnell",
   "Qwen/Qwen-Image",
 ] as const;
@@ -80,6 +83,7 @@ export function route(b: Brief): Model {
   if (b.mode === "Nexus Fast") return models[0];
   if (b.mode === "Nexus Quality") return models[1];
   if (b.mode === "Nexus Creative") return models[2];
+  if (b.platforms.includes("x")) return models[1];
   if (b.task === "refine" && b.source.length < 600) return models[0];
   if (
     b.task === "url" ||
@@ -89,7 +93,7 @@ export function route(b: Brief): Model {
     b.web
   )
     return models[1];
-  if (b.language !== "English" && b.tone === "bold") return models[2];
+  if (b.language === "Română" && b.tone === "bold") return models[1];
   return models[0];
 }
 export type Posts = Partial<Record<Platform, string>> & { prompt: string };
@@ -107,6 +111,7 @@ export type Campaign = {
   tokens?: number;
   byPlatform?: Partial<Record<Platform, string>>;
   visual?: Visual;
+  imageModel?: string;
 };
 export const soda: Brief = {
   ...defaults,

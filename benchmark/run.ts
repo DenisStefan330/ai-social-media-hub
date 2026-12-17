@@ -79,6 +79,12 @@ async function run() {
       signal: AbortSignal.timeout(45000),
       redirect: "error",
     });
+    if (r.status === 400) {
+      appendFileSync(file, JSON.stringify({ id, arm, error: r.status }) + "\n");
+      console.log(id, arm, "request rejected", r.status);
+      await pause(10000);
+      continue;
+    }
     if (!r.ok) {
       console.error(
         "Paused",
@@ -116,7 +122,7 @@ async function run() {
       }) + "\n",
     );
     console.log(id, arm, ms, valid, data.usage?.total_tokens);
-    await pause(9000);
+    await pause(Math.max(16000, data.usage.total_tokens * 8));
   }
 }
 run().catch(() => {

@@ -18,6 +18,7 @@ import {
 } from "../lib/model";
 import {
   research,
+  checkNumbers,
   articleLink,
   writePosts,
   completion,
@@ -28,6 +29,47 @@ import {
 import { demo } from "../lib/demo";
 import { cases } from "../benchmark/cases";
 
+test("explicit hashtag exclusions survive both languages and formatting", () => {
+  for (const b of [cases[28], cases[29]]) {
+    const original = {
+      instagram: "A story. #nu #hashtaguri",
+      linkedin: "Join us\n# (no hashtags required)",
+      x: "One.\n\nTwo.\n\nThree. #Story",
+      prompt: "Paper",
+    };
+    const out = validate(original, b, true);
+    assert.equal(out.instagram, "A story.");
+    assert.equal(out.linkedin, "Join us");
+    assert.equal(out.x, "One.\n\nTwo.\n\nThree.");
+    assert.equal(
+      validate(original, cases[0], true).instagram,
+      original.instagram,
+    );
+  }
+});
+test("warn on new numbers in captions but skip visual prompts", () => {
+  assert.equal(
+    checkNumbers(cases[30], "", {
+      instagram: "12 firme. 7 au continuat.",
+      prompt: "50 mm",
+    }),
+    false,
+  );
+  assert.equal(
+    checkNumbers(cases[30], "", {
+      instagram: "Program până la 14:00.",
+      prompt: "",
+    }),
+    true,
+  );
+  assert.equal(
+    checkNumbers(cases[30], "Până la 14:00", {
+      instagram: "Program până la 14:00.",
+      prompt: "",
+    }),
+    false,
+  );
+});
 const fake = "gsk_000000000000000000000000";
 const groq = () =>
   Response.json({
@@ -205,6 +247,32 @@ test("model-local throttling and transient failures can switch once", async () =
     );
   }
 });
+test("invalid draft can be recovered once and the returned model is attributed", async () => {
+  const attempted: string[] = [];
+  await mock(
+    async (_, init) => {
+      const { model } = JSON.parse(String(init?.body));
+      attempted.push(model);
+      return Response.json({
+        model,
+        usage: { total_tokens: 500 },
+        choices: [
+          {
+            message: {
+              content:
+                attempted.length === 1 ? "{}" : JSON.stringify(sample.posts),
+            },
+          },
+        ],
+      });
+    },
+    async () => {
+      const result = await writePosts(initial, "", fake);
+      assert.deepEqual(attempted, [models[1], models[0]]);
+      assert.equal(result.model, models[0]);
+    },
+  );
+});
 test("pinned models are never silently substituted", async () => {
   let count = 0;
   await mock(
@@ -257,7 +325,7 @@ test("route quota, cookie, secret boundary and BYOK", async () => {
         const cookie = response.headers.get("set-cookie")!;
         assert.match(cookie, /HttpOnly/);
         assert.equal(
-          (await GET(req(initial, { cookie })).json()).remaining,
+          (await (await GET(req(initial, { cookie }))).json()).remaining,
           3 - i,
         );
       }

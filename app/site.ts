@@ -33,15 +33,15 @@ export const details = {
       ],
       [
         "When you generate",
-        "Live requests send the brief, selected settings and relevant source text to this server and Groq. Article links go to Jina Reader. Optional search sends up to 240 characters of the topic to DuckDuckGo. Enabled image generation sends the visual prompt to Hugging Face and its inference provider. Uploaded images stay in your browser. Avoid private information and URLs containing secrets.",
+        "Live requests send the brief, selected settings and relevant source text to this server and Groq. Article links go to Jina Reader. Optional search sends up to 240 characters of the topic to DuckDuckGo. Enabled image generation sends the visual prompt to Cloudflare Workers AI or, when explicitly enabled, Hugging Face and its inference provider. Uploaded images stay in your browser. Avoid private information and URLs containing secrets.",
       ],
       [
         "Credentials and hosting",
-        "An optional personal Groq key stays in tab memory until cleared or reloaded. Requests send it over HTTPS to the backend for Groq use. It is not saved with campaigns. Vercel processes network metadata such as IP addresses and browser details to serve and protect the site. Providers may process or retain information under their own policies.",
+        "An optional personal Groq key stays in tab memory until cleared or reloaded. Requests send it over HTTPS to the backend for Groq use. It is not saved with campaigns. Vercel processes network metadata such as IP addresses and browser details to serve and protect the site. Providers may process or retain information under their own policies. Vercel’s Hobby terms allow certain content to be used for model training. Use public or fictional material.",
       ],
       [
         "Limits and logs",
-        "A signed, HTTP-only usage cookie lasts up to 24 hours. Shared AI requests use a daily keyed digest of the network address for abuse prevention. A private Vercel Blob stores counts and digests, replaced on the next active UTC day. No prompts are written to this counter. The app has no advertising trackers. Demo generation runs in your browser.",
+        "Each signed, HTTP-only usage cookie lasts up to 24 hours. Shared AI requests use a daily keyed digest of the network address for abuse prevention. A private Vercel Blob stores counts and digests, replaced on the next active UTC day. No prompts are written to this counter. The app has no advertising trackers. Demo generation runs in your browser.",
       ],
     ],
   },
@@ -74,11 +74,11 @@ export const details = {
     items: [
       [
         "Text via Groq",
-        "Nexus Fast selects OpenAI GPT-OSS 20B. Quality selects GPT-OSS 120B. Creative selects Alibaba Qwen 3.8 27B, a preview model. Auto considers task, language and complexity. A manual selection pins the model. These presets reflect design intent. No quality ranking has been established.",
+        "Nexus Fast selects OpenAI GPT-OSS 20B. Quality selects GPT-OSS 120B. Creative selects Alibaba Qwen 3.8 27B, a preview model. Auto considers task, language and complexity. A manual selection pins the model. The model returned with each generation is shown in the editor. Outputs can contain errors even when the format is valid.",
       ],
       [
         "Nexus Vision",
-        "The optional Hugging Face integration supports Black Forest Labs FLUX.1 Schnell and Alibaba Qwen Image. It is off unless configured by the operator. Local previews use pre-made photos and filters. They cannot render a custom scene from a prompt.",
+        "Cloudflare Workers AI can run FLUX.1 Schnell, FLUX.2 and Leonardo models depending on account availability. The optional Hugging Face integration supports Black Forest Labs FLUX.1 Schnell and Alibaba Qwen Image. It is off unless configured by the operator. Local previews use pre-made photos and filters. They cannot render a custom scene from a prompt.",
       ],
       [
         "Sources and previews",
@@ -93,7 +93,7 @@ export const details = {
     items: [
       [
         "Shared generation",
-        "When enabled, the shared server allows up to three admissions per network and 20 in total per UTC day. Attempts may count even when the provider fails. The usage display reflects known browser and server limits. Provider quotas can run out sooner.",
+        "When enabled, the shared server allows up to three text requests per browser or network and 20 in total per UTC day. Images have a separate three-request allowance per browser or network, a 40-request global backstop and a budget of at most 8,000 estimated Cloudflare neurons per UTC day. Image costs vary by model and dimensions. Attempts may count even when the provider fails. The usage display reflects known browser and server limits. Provider quotas can run out sooner.",
       ],
       [
         "Personal access",

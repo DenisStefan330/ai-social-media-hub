@@ -1,4 +1,13 @@
 @import "tailwindcss";
+.demo-in-button:after {
+  content: "Demo";
+}
+.demo-in-button {
+  font-size: 11px;
+  border: 1px solid #fff6;
+  padding: 1px 5px;
+  border-radius: 5px;
+}
 .public {
   max-width: 1220px;
   margin: auto;

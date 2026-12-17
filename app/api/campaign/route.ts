@@ -1,30 +1,33 @@
-import { admit, ready } from "@/lib/budget";
+import { admit, ready, available } from "@/lib/budget";
 import { NextRequest, NextResponse } from "next/server";
 import { createHmac } from "node:crypto";
 import { briefSchema, visualSchema, ratios } from "@/lib/model";
-import { flux, Issue, research, writePosts } from "@/lib/ai";
+import { generateImage, connected, hfEnabled } from "@/lib/cloudflare";
+import { visionUsage } from "@/lib/vision-budget";
+import { Issue, research, writePosts, checkNumbers } from "@/lib/ai";
 export const maxDuration = 90;
 export const runtime = "nodejs";
 const buckets = new Map<string, { count: number; until: number }>();
 const config = () => ({
   live: ready() && Boolean(process.env.GROQ_API_KEY),
-  flux:
-    ready() &&
-    Boolean(
-      process.env.HUGGINGFACE_API_KEY && process.env.ENABLE_FLUX === "true",
-    ),
+  flux: ready() && (connected() || hfEnabled()),
+  cloudflare: ready() && connected(),
+  hf: ready() && hfEnabled(),
 });
 const day = () => new Date().toISOString().slice(0, 10);
 function sign(s: string) {
   return createHmac(
     "sha256",
-    process.env.GROQ_API_KEY || process.env.HUGGINGFACE_API_KEY || "demo",
+    process.env.GROQ_API_KEY ||
+      process.env.CLOUDFLARE_API_TOKEN ||
+      process.env.HUGGINGFACE_API_KEY ||
+      "demo",
   )
     .update("nexus-v1:" + s)
     .digest("base64url");
 }
-function usage(req: NextRequest) {
-  const [date, n, sig] = req.cookies.get("nexus_usage")?.value.split(".") || [];
+function usage(req: NextRequest, name = "nexus_usage") {
+  const [date, n, sig] = req.cookies.get(name)?.value.split(".") || [];
   return date === day() && sig === sign(date + "." + n) ? Number(n) : 0;
 }
 function json(data: object, status = 200, wait = 0) {
@@ -56,12 +59,51 @@ function visitor(req: NextRequest) {
         : "local"),
   );
 }
-export function GET(req: NextRequest) {
+async function info(req: NextRequest) {
+  if (!config().flux) return { imageRemaining: 0, neuronsLeft: 0 };
+  try {
+    const counts = await visionUsage(visitor(req));
+    return {
+      ...counts,
+      imageRemaining: Math.min(
+        counts.imageRemaining,
+        3 - usage(req, "nexus_images"),
+      ),
+    };
+  } catch {
+    return { imageRemaining: 0, neuronsLeft: 0, error: "budget" };
+  }
+}
+function imageCookie(r: NextResponse, req: NextRequest) {
+  const data = day() + "." + (usage(req, "nexus_images") + 1);
+  r.cookies.set("nexus_images", data + "." + sign(data), {
+    httpOnly: true,
+    sameSite: "strict",
+    secure: req.nextUrl.protocol === "https:",
+    maxAge: 86400,
+    path: "/api/campaign",
+  });
+}
+export async function GET(req: NextRequest) {
+  const cfg = config();
+  let left = 3;
+  let budgetError = false;
+  try {
+    if (cfg.live || cfg.flux) left = await available(visitor(req));
+  } catch {
+    left = 0;
+    budgetError = true;
+  }
   return json({
-    ...config(),
-    remaining: Math.max(
-      0,
-      3 - Math.max(usage(req), buckets.get("day" + visitor(req))?.count || 0),
+    ...cfg,
+    ...(await info(req)),
+    ...(budgetError ? { error: "budget" } : {}),
+    remaining: Math.min(
+      left,
+      Math.max(
+        0,
+        3 - Math.max(usage(req), buckets.get("day" + visitor(req))?.count || 0),
+      ),
     ),
   });
 }
@@ -104,32 +146,22 @@ export async function POST(req: NextRequest) {
       const v = visualSchema.safeParse(body.visual);
       if (!v.success) throw new Issue("input", 400);
       if (!config().flux) throw new Issue("disabled", 503);
-      const used = usage(req);
-      const daily = bucket("day" + ip, Date.parse(day()) + 86400000);
-      if (Math.max(used, daily.count) >= 3) throw new Issue("quota", 429);
-      daily.count = Math.max(used + 1, await admit(ip));
-      const { prompt, style, mood, ratio } = v.data;
-      let photo: string;
+      if (usage(req, "nexus_images") >= 3) throw new Issue("visionUser", 429);
+      const { vision, prompt, style, mood, ratio } = v.data;
       try {
-        photo = await flux(
+        const photo = await generateImage(
+          vision,
           prompt + ". " + style + ", " + mood + " atmosphere.",
-          process.env.HUGGINGFACE_API_KEY!,
           ratios[ratio],
-          v.data.vision,
+          ip,
         );
-      } catch {
+        const r = json({ photo, imageModel: vision, ...(await info(req)) });
+        imageCookie(r, req);
+        return r;
+      } catch (e) {
+        if (e instanceof Issue) throw e;
         throw new Issue("photo");
       }
-      const data = day() + "." + daily.count;
-      const r = json({ photo, remaining: 3 - daily.count });
-      r.cookies.set("nexus_usage", data + "." + sign(data), {
-        httpOnly: true,
-        sameSite: "strict",
-        secure: req.nextUrl.protocol === "https:",
-        maxAge: 86400,
-        path: "/api/campaign",
-      });
-      return r;
     }
     const parsed = briefSchema.safeParse(body);
     if (!parsed.success) throw new Issue("input", 400);
@@ -139,8 +171,8 @@ export async function POST(req: NextRequest) {
     if (!key) throw new Issue("missing", 503);
     if (!/^gsk_[\w-]{12,160}$/.test(key)) throw new Issue("key", 401);
     const used = usage(req);
-    const shared = !custom || (b.image && config().flux);
-    remaining = 3 - used;
+    const shared = !custom;
+    remaining = shared ? 3 - used : undefined;
     if (shared) {
       const daily = bucket("day" + ip, Date.parse(day()) + 86400000);
       if (Math.max(used, daily.count) >= 3) throw new Issue("quota", 429);
@@ -153,23 +185,36 @@ export async function POST(req: NextRequest) {
     let photo: string | undefined;
     const warnings: string[] = [];
     if (source.notice) warnings.push(source.notice);
+    if (checkNumbers(b, source.context, result.posts)) warnings.push("numbers");
     if (b.image) {
       if (config().flux) {
         try {
-          photo = await flux(
-            result.posts.prompt,
-            process.env.HUGGINGFACE_API_KEY!,
-            ratios["1:1"],
+          if (usage(req, "nexus_images") >= 3)
+            throw new Issue("visionUser", 429);
+          photo = await generateImage(
             b.vision,
+            result.posts.prompt,
+            ratios["1:1"],
+            ip,
           );
-        } catch {
-          warnings.push("photo");
+        } catch (e) {
+          warnings.push(
+            e instanceof Issue && e.code !== "rate" ? e.code : "photo",
+          );
         }
       } else warnings.push("disabled");
     }
-    const r = json({ ...result, photo, warnings, remaining });
+    const r = json({
+      ...result,
+      photo,
+      imageModel: photo ? b.vision : undefined,
+      warnings,
+      remaining,
+      ...(await info(req)),
+    });
+    if (photo) imageCookie(r, req);
     if (shared) {
-      const data = day() + "." + (3 - remaining);
+      const data = day() + "." + (3 - remaining!);
       r.cookies.set("nexus_usage", data + "." + sign(data), {
         httpOnly: true,
         sameSite: "strict",
@@ -186,6 +231,19 @@ export async function POST(req: NextRequest) {
         : e instanceof SyntaxError
           ? new Issue("input", 400)
           : new Issue("provider");
-    return json({ error: issue.code, remaining }, issue.status, issue.wait);
+    if (issue.code === "global" || issue.code === "quota") remaining = 0;
+    return json(
+      {
+        error: issue.code,
+        remaining,
+        ...(issue.code.startsWith("vision") ||
+        issue.code === "photo" ||
+        issue.code === "rate"
+          ? await info(req)
+          : {}),
+      },
+      issue.status,
+      issue.wait,
+    );
   }
 }

@@ -1,6 +1,22 @@
 import { Translate } from "./ui";
 export function messages(t: Translate): Record<string, string> {
   return {
+    numbers: t(
+      "Verifică cifrele înainte de publicare. Unele nu apar în materialele furnizate.",
+      "Check the numbers before publishing. Some do not appear in the supplied material.",
+    ),
+    visionUser: t(
+      "Ai folosit cele trei imagini disponibile azi.",
+      "All three daily images have been used.",
+    ),
+    visionLimit: t(
+      "Bugetul zilnic de imagini este insuficient. Încearcă mâine.",
+      "Daily image budget insufficient. Try again tomorrow.",
+    ),
+    visionAccess: t(
+      "Modelul nu este disponibil pentru acest cont.",
+      "This model is unavailable for this account.",
+    ),
     global: t(
       "Bugetul comun de azi s-a epuizat. Încearcă demo.",
       "Today's shared budget is exhausted. Try demo mode.",
@@ -27,8 +43,8 @@ export function messages(t: Translate): Record<string, string> {
     ),
     rate: t("Limită temporară. Reîncearcă în", "Rate limited. Try again in"),
     quota: t(
-      "Ai folosit cele 3 generări de azi. Încearcă modul demo sau cheia personală fără FLUX.",
-      "Daily quota reached. Try demo mode or your own key without FLUX.",
+      "Ai folosit cele 3 generări de azi. Încearcă modul demo sau cheia personală.",
+      "Daily quota reached. Try demo mode or your own key.",
     ),
     article: t(
       "Nu am putut citi articolul. Introdu textul sau verifică linkul.",
@@ -43,12 +59,12 @@ export function messages(t: Translate): Record<string, string> {
       "Search unavailable. Used your brief alone.",
     ),
     photo: t(
-      "FLUX nu a furnizat o imagine. Poți încărca una.",
-      "FLUX returned no image. You can upload one.",
+      "Generarea imaginii a eșuat. Poți încărca o fotografie.",
+      "Image generation failed. You can upload a photo.",
     ),
     disabled: t(
-      "FLUX este dezactivat. Promptul vizual a fost salvat.",
-      "FLUX is disabled. Your image prompt was saved.",
+      "Serviciul de imagini este oprit. Promptul vizual a fost salvat.",
+      "Image generation is disabled. Your image prompt was saved.",
     ),
     format: t(
       "Răspuns incomplet sau fir X invalid. Reîncearcă.",

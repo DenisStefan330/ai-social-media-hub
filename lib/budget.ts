@@ -23,6 +23,34 @@ export function ready() {
     !!(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN)
   );
 }
+const path = "nexus/budget.json";
+let snapshot: { at: number; data?: Ledger } | undefined;
+export async function available(client: string) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (
+    process.env.VERCEL &&
+    ready() &&
+    (!snapshot || Date.now() - snapshot.at > 45000)
+  ) {
+    const current = await get(path, {
+      storeId: process.env.BLOB_STORE_ID,
+      access: "private",
+      useCache: false,
+      abortSignal: AbortSignal.timeout(3000),
+    });
+    if (current && current.statusCode !== 200) throw Error();
+    snapshot = {
+      at: Date.now(),
+      data: current ? await new Response(current.stream).json() : undefined,
+    };
+  }
+  const record = process.env.VERCEL ? snapshot?.data : local;
+  if (!record || record.day !== today) return 3;
+  return Math.max(
+    0,
+    Math.min(20 - record.count, 3 - (record.hits[client] || 0)),
+  );
+}
 export async function admit(client: string) {
   const day = new Date().toISOString().slice(0, 10);
   if (!process.env.VERCEL) {
@@ -31,7 +59,7 @@ export async function admit(client: string) {
   }
   if (!ready()) throw new Issue("budget", 503);
   // Single private object with a compare-and-swap write. Fail closed on races and storage errors.
-  const path = "nexus/budget.json";
+
   const options = {
     storeId: process.env.BLOB_STORE_ID,
     access: "private" as const,
@@ -51,6 +79,7 @@ export async function admit(client: string) {
       allowOverwrite: !!current,
       ifMatch: current?.blob.etag,
     });
+    snapshot = { at: Date.now(), data: next };
     return next.hits[client];
   } catch (e) {
     if (e instanceof Issue) throw e;

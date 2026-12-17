@@ -45,6 +45,7 @@ import {
   Save,
 } from "lucide-react";
 import { Tool, Modal, Choice, Toggle, Social, Post, labels } from "./ui";
+import { cfModels, isCF, neurons } from "@/lib/vision";
 import { messages } from "./content";
 import { Button } from "@/components/ui/button";
 import {
@@ -107,6 +108,7 @@ type Result = {
   posts: Posts;
   photo?: string;
   model?: string;
+  imageModel?: string;
   tokens?: number;
   warnings?: string[];
   remaining?: number;
@@ -144,7 +146,15 @@ export default function App() {
     [dark, setDark] = useState(true);
   const t = (a: string, b: string) => (ro ? a : b);
   const msg = messages(t);
-  const [status, state] = useState({ live: false, flux: false, remaining: 3 }),
+  const [status, state] = useState({
+      live: false,
+      flux: false,
+      remaining: 3,
+      cloudflare: false,
+      hf: false,
+      imageRemaining: 0,
+      neuronsLeft: 0,
+    }),
     [manualDemo, forceDemo] = useState(false),
     [key, apiKey] = useState(""),
     [draftKey, typeKey] = useState("");
@@ -169,12 +179,20 @@ export default function App() {
     [error, fail] = useState(""),
     [info, note] = useState(""),
     [elapsed, time] = useState(0),
-    [until, setUntil] = useState(0);
+    [textWait, setTextWait] = useState(0),
+    [visionWait, setVisionWait] = useState(0);
+  const until = page === "images" ? visionWait : textWait;
   const [visual, vision] = useState(config),
     [gallery, images] = useState(photos),
     [sampleImages, samples] = useState(true),
     [zoom, expand] = useState(""),
     [attachment, attach] = useState("");
+  const [galleryModel, setGalleryModel] = useState(""),
+    [attachmentModel, identify] = useState("");
+  const options = imageModels.filter((x) =>
+    isCF(x) ? status.cloudflare : status.hf,
+  );
+  const choices = options.length ? options : [cfModels[0], cfModels[1]];
   const [undo, remember] = useState(""),
     [ready, readyState] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null),
@@ -229,7 +247,23 @@ export default function App() {
     const check = () =>
       fetch("/api/campaign", { cache: "no-store" })
         .then((r) => r.json())
-        .then((data) => state(data))
+        .then((data) => {
+          state(data);
+          if (data.visionWait) setVisionWait(data.visionWait);
+          if (data.hf && !data.cloudflare) {
+            brief((prev) =>
+              isCF(prev.vision)
+                ? { ...prev, vision: "black-forest-labs/FLUX.1-schnell" }
+                : prev,
+            );
+            vision((prev) =>
+              isCF(prev.vision)
+                ? { ...prev, vision: "black-forest-labs/FLUX.1-schnell" }
+                : prev,
+            );
+          }
+          if (data.error) notify(msg.budget);
+        })
         .catch(() => {});
     check();
     window.addEventListener("focus", check);
@@ -254,10 +288,13 @@ export default function App() {
     return () => clearInterval(timer);
   }, [busy]);
   useEffect(() => {
-    if (!until) return;
-    const timer = setInterval(() => setUntil((v) => Math.max(0, v - 1)), 1000);
+    if (!textWait && !visionWait) return;
+    const timer = setInterval(() => {
+      setTextWait((v) => Math.max(0, v - 1));
+      setVisionWait((v) => Math.max(0, v - 1));
+    }, 1000);
     return () => clearInterval(timer);
-  }, [!!until]);
+  }, [!!textWait, !!visionWait]);
   function theme() {
     const next = dark ? "light" : "dark";
     setDark(!dark);
@@ -315,7 +352,13 @@ export default function App() {
   }
   function open(item: Campaign) {
     if (item.visual) {
-      vision(item.visual);
+      setGalleryModel(item.model || "");
+      vision({
+        ...item.visual,
+        vision: choices.includes(item.visual.vision)
+          ? item.visual.vision
+          : choices[0],
+      });
       images([item.photo!]);
       samples(item.mode === "demo");
       go("images");
@@ -343,7 +386,7 @@ export default function App() {
       Date.now() - cached.current.at < 90000
     ) {
       notify(t("Rezultat reutilizat", "Reused recent result"));
-      return cached.current.result;
+      return { ...cached.current.result, tokens: undefined };
     }
     const res = await fetch("/api/campaign", {
       method: "POST",
@@ -355,17 +398,25 @@ export default function App() {
       signal: AbortSignal.timeout(85000),
     });
     const data = await res.json();
+    if (data.visionWait) setVisionWait(data.visionWait);
+    if (typeof data.imageRemaining === "number")
+      state((prev) => ({
+        ...prev,
+        imageRemaining: data.imageRemaining,
+        neuronsLeft: data.neuronsLeft,
+      }));
     if (!res.ok) {
-      if (typeof data.remaining === "number")
+      if (!key && typeof data.remaining === "number")
         state((prev) => ({ ...prev, remaining: data.remaining }));
       const wait = Number(res.headers.get("Retry-After"));
-      if (wait) setUntil(wait);
+      if (wait) ("visual" in payload ? setVisionWait : setTextWait)(wait);
       if (data.error === "quota") state((prev) => ({ ...prev, remaining: 0 }));
       throw Error(msg[data.error] || msg.provider);
     }
-    if (typeof data.remaining === "number")
+    if (!key && typeof data.remaining === "number")
       state((prev) => ({ ...prev, remaining: data.remaining }));
-    if (cache) cached.current = { request: id, result: data, at: Date.now() };
+    if (cache && !data.warnings?.length)
+      cached.current = { request: id, result: data, at: Date.now() };
     return data;
   }
   async function run(label: string, fn: () => Promise<void>) {
@@ -380,7 +431,9 @@ export default function App() {
       fail(
         err instanceof Error && Object.values(msg).includes(err.message)
           ? err.message
-          : msg.provider,
+          : page === "images"
+            ? msg.photo
+            : msg.provider,
       );
     } finally {
       working("");
@@ -390,6 +443,10 @@ export default function App() {
     const base: Brief = task
       ? {
           ...c.brief,
+          persona: [c.name === "Nexus Social AI" ? "" : c.name, c.brief.persona]
+            .filter(Boolean)
+            .join(" · ")
+            .slice(0, 400),
           mode: b.mode,
           model: b.model,
           source: c.posts[p] || "",
@@ -430,12 +487,16 @@ export default function App() {
           res = demo(base);
           if (task) {
             let text = base.source;
-            if (task === "regenerate")
+            if (task === "regenerate") {
+              const alternate = demo({
+                ...base,
+                tone: base.tone === "educational" ? "casual" : "educational",
+              }).posts[p]!;
               text =
-                p === "x"
-                  ? text.split("\n\n").reverse().join("\n\n")
-                  : text.split("\n").filter(Boolean).reverse().join("\n\n");
-            else
+                alternate === text
+                  ? demo({ ...base, tone: "professional" }).posts[p]!
+                  : alternate;
+            } else
               text = text
                 .split("\n\n")
                 .map((v) =>
@@ -451,7 +512,10 @@ export default function App() {
         } else
           res = await request(
             base,
-            !task && !base.web && base.task === "create",
+            !task &&
+              !base.web &&
+              !/^https?:/i.test(base.topic) &&
+              base.task === "create",
           );
         const id = uid();
         const generated: Campaign = {
@@ -465,6 +529,11 @@ export default function App() {
           photo: task ? c.photo : attachment || res.photo,
           model: res.model,
           tokens: res.tokens,
+          imageModel: task
+            ? c.imageModel
+            : attachment
+              ? attachmentModel
+              : res.imageModel,
           byPlatform: task
             ? { ...c.byPlatform, [p]: res.model || "Demo" }
             : Object.fromEntries(
@@ -497,6 +566,7 @@ export default function App() {
               ).map((src) => renderJpeg(src, visual)),
             )
           : [(await request({ visual })).photo!];
+        setGalleryModel(demoMode ? "" : visual.vision);
         images(urls);
         samples(demoMode);
         const rows = urls.map((photo, i): Campaign => ({
@@ -538,8 +608,9 @@ export default function App() {
       URL.revokeObjectURL(src);
     }
   }
-  function usePhoto(photo: string) {
-    if (editing) saveChanges({ photo });
+  function usePhoto(photo: string, imageModel = "") {
+    identify(imageModel);
+    if (editing) saveChanges({ photo, imageModel });
     else {
       attach(photo);
       patch({ image: false });
@@ -582,7 +653,9 @@ export default function App() {
     }
   }
 
-  const left = status.remaining;
+  const left = page === "images" ? status.imageRemaining : status.remaining;
+  const quotaDemo = page === "images" ? manualDemo || !status.flux : offline;
+  const personal = key && page !== "images";
   const side = (
     <>
       <button
@@ -619,27 +692,34 @@ export default function App() {
       <div className="quota">
         <b className="flex items-center gap-2">
           <Crown />
-          {offline
+          {quotaDemo
             ? t("Mod demo", "Demo mode")
-            : key
+            : personal
               ? t("Cheie personală", "Personal key")
               : t("Plan gratuit", "Free plan")}
         </b>
-        {offline ? (
+        {quotaDemo ? (
           <p>
             {t(
               "Exemple locale, fără consum API.",
               "Local samples. No API usage.",
             )}
           </p>
-        ) : key ? (
+        ) : personal ? (
           <p>{t("Se aplică limitele Groq.", "Groq limits apply.")}</p>
         ) : (
           <>
             <p>
-              {left} {t("generări disponibile azi", "generations left today")}
+              {left}{" "}
+              {page === "images"
+                ? t("imagini rămase azi", "images left today")
+                : t("cereri text rămase azi", "text requests left today")}
             </p>
-            <progress value={left} max={3} />
+            <progress
+              aria-label={t("Cota zilnică", "Daily usage")}
+              value={left}
+              max={3}
+            />
           </>
         )}
         <Button className="w-full" onClick={() => go("settings")}>
@@ -912,7 +992,7 @@ export default function App() {
           />
           {modelChoice}
         </div>
-        {b.task === "create" && (
+        {b.task === "create" && !/^https?:/i.test(b.topic) && (
           <label className="between">
             DuckDuckGo · {t("Caută context web", "Search the web")}
             <Toggle
@@ -993,14 +1073,14 @@ export default function App() {
           onChange={(e) => patch({ topic: e.target.value })}
         />
       </label>
-      {(b.task === "url" || b.web) && (
+      {(b.task === "url" || /^https?:/i.test(b.topic) || b.web) && (
         <small>
           {offline
             ? t(
                 "În demo se folosește doar textul introdus.",
                 "Demo uses the supplied text only.",
               )
-            : b.task === "url"
+            : b.task === "url" || /^https?:/i.test(b.topic)
               ? "Jina Reader · public URL"
               : "DuckDuckGo · " +
                 t("trimite subiectul la căutare", "shares your search topic")}
@@ -1072,14 +1152,26 @@ export default function App() {
         </div>
       </div>
       <div className="mt-auto grid gap-2">
-        {power}
+        {!offline && !key && left === 0 ? (
+          <div className="between flex-wrap gap-2">
+            <small>
+              {t("Cota de azi e epuizată.", "Daily allowance used.")}
+            </small>
+            <button className="link" onClick={() => forceDemo(true)}>
+              {t("Folosește demo", "Use demo")}
+            </button>
+          </div>
+        ) : (
+          power
+        )}
         <Button
           size="lg"
-          disabled={!!until && !offline}
+          disabled={!offline && (!!until || (!key && left === 0))}
           onClick={() => generate()}
         >
           <Sparkles />
           {t("Generează conținut", "Generate Content")}
+          {offline && <span aria-hidden="true" className="demo-in-button" />}
         </Button>
       </div>
     </section>
@@ -1184,7 +1276,11 @@ export default function App() {
             : names[c.byPlatform?.[p] || ""]
               ? "Powered by " +
                 names[c.byPlatform![p]!] +
-                (c.tokens ? " · " + c.tokens + " tokens" : "")
+                (c.tokens && c.model === c.byPlatform?.[p]
+                  ? " · " +
+                    c.tokens +
+                    t(" tokenuri la ultima cerere", " tokens on last request")
+                  : "")
               : "Demo"}
         </small>
         {actions}
@@ -1245,13 +1341,18 @@ export default function App() {
     : {
         ...(c.brief.topic === b.topic ? c : empty(b)),
         photo: attachment || (c.brief.topic === b.topic ? c.photo : undefined),
+        imageModel: attachment
+          ? attachmentModel
+          : c.brief.topic === b.topic
+            ? c.imageModel
+            : undefined,
         name: brand.name || c.name,
       };
   const imageChoice = (
     <Choice
       label={t("Model vizual", "Image model")}
       icon={ImageIcon}
-      choices={imageModels}
+      choices={choices}
       value={b.vision}
       names={names}
       change={(v) => {
@@ -1261,6 +1362,9 @@ export default function App() {
     />
   );
   const visionDemo = manualDemo || !status.flux;
+  const estimate = isCF(visual.vision)
+    ? neurons(visual.vision, ratios[visual.ratio])
+    : 0;
   const imageStudio = (
     <div className="workspace imageStudio">
       <section className="panel stack">
@@ -1312,29 +1416,87 @@ export default function App() {
             icon={Sun}
           />
         </div>
-        <Choice
-          label="Nexus Vision"
-          choices={imageModels}
-          names={names}
-          value={visual.vision}
-          change={(v) => {
-            vision({ ...visual, vision: v });
-            patch({ vision: v });
-          }}
-          icon={Scan}
-        />
+        {status.cloudflare && !visionDemo && (
+          <div className="segment">
+            {[cfModels[0], cfModels[1]].map((model, index) => (
+              <button
+                key={model}
+                aria-pressed={model === visual.vision}
+                onClick={() => {
+                  vision({ ...visual, vision: model });
+                  patch({ vision: model });
+                }}
+              >
+                {index ? "Quality" : "Fast"}
+              </button>
+            ))}
+          </div>
+        )}
+        {!visionDemo && (
+          <Choice
+            label="Nexus Vision"
+            choices={choices}
+            names={names}
+            value={visual.vision}
+            change={(v) => {
+              vision({ ...visual, vision: v });
+              patch({ vision: v });
+            }}
+            icon={Scan}
+          />
+        )}
         <small>
           {visionDemo
             ? t(
                 "Demo local. Formatele și filtrele se aplică pe fotografii de exemplu. Nu se generează imagini AI.",
                 "Local demo. Formats and filters use sample photos. No AI image is generated.",
               )
-            : "Powered by " + names[visual.vision] + " · Hugging Face"}
+            : "Powered by " +
+              names[visual.vision] +
+              (isCF(visual.vision)
+                ? " · Cloudflare Workers AI"
+                : " · Hugging Face")}
         </small>
+        {!visionDemo && (
+          <small role="status">
+            {visionWait > 0 && (
+              <span>
+                {msg.rate} {visionWait}s ·{" "}
+              </span>
+            )}
+            {status.imageRemaining}{" "}
+            {t("imagini rămase azi", "images left today")}{" "}
+            {estimate > 0 &&
+              " · " +
+                estimate +
+                " / " +
+                status.neuronsLeft +
+                " " +
+                t(
+                  "neuroni necesari / disponibili",
+                  "neurons needed / available",
+                )}
+            {estimate > status.neuronsLeft && <span> · {msg.visionLimit}</span>}
+          </small>
+        )}
+        {!status.flux && (
+          <small className="warn">
+            {t(
+              "Serviciul de generare nu este configurat.",
+              "Live image generation is unavailable.",
+            )}
+          </small>
+        )}
         <Button
           className="mt-auto"
           size="lg"
-          disabled={!visual.prompt.trim()}
+          disabled={
+            !visual.prompt.trim() ||
+            (!visionDemo &&
+              (!!until ||
+                status.imageRemaining === 0 ||
+                estimate > status.neuronsLeft))
+          }
           onClick={makeImage}
         >
           <Sparkles />
@@ -1350,6 +1512,9 @@ export default function App() {
             : t("Imagini generate", "Generated Images")}{" "}
           ({gallery.length})
         </h2>
+        {galleryModel && !sampleImages && (
+          <small>Powered by {names[galleryModel]}</small>
+        )}
         <div className={"gallery " + (gallery.length === 1 ? "single" : "")}>
           {gallery.map((url, i) => (
             <div key={i}>
@@ -1368,7 +1533,7 @@ export default function App() {
                 <Tool
                   icon={Plus}
                   label={t("Folosește în postare", "Use in post")}
-                  click={() => usePhoto(url)}
+                  click={() => usePhoto(url, galleryModel)}
                 />
               </div>
             </div>
@@ -1445,14 +1610,15 @@ export default function App() {
         <Toggle label="Demo" value={manualDemo} onChange={forceDemo} />
       </label>
       <small>
-        Groq · {offline ? "Demo" : t("Configurat", "Configured")} / Hugging Face
-        · {visionDemo ? "Demo" : t("Configurat", "Configured")}
+        Groq · {offline ? "Demo" : t("Configurat", "Configured")} /{" "}
+        {status.cloudflare ? "Cloudflare Workers AI" : "Nexus Vision"}·{" "}
+        {visionDemo ? "Demo" : t("Configurat", "Configured")}
       </small>
       <div className="pair">
         {modeChoice}
         {modelChoice}
       </div>
-      {imageChoice}
+      {!visionDemo && imageChoice}
       {power}
       <label className="field">
         {t("Cheie Groq personală", "Personal Groq key")}
@@ -1651,7 +1817,7 @@ export default function App() {
                   <LoaderCircle className="animate-spin" />
                   {busy} · {elapsed}s
                 </div>
-                <progress />
+                <progress aria-label={busy} />
                 <div className="skeleton" />
                 <div className="skeleton w-3/4" />
                 <div className="skeleton w-1/2" />
@@ -1696,6 +1862,11 @@ export default function App() {
                       </button>
                     ))}
                   </div>
+                  {preview.photo && preview.imageModel && (
+                    <small className="mb-3">
+                      Powered by {names[preview.imageModel]}
+                    </small>
+                  )}
                   <Post
                     key={chosen}
                     c={
@@ -1813,7 +1984,10 @@ export default function App() {
               alt=""
               src={zoom}
             />
-            <Button className="mt-4 w-full" onClick={() => usePhoto(zoom)}>
+            <Button
+              className="mt-4 w-full"
+              onClick={() => usePhoto(zoom, galleryModel)}
+            >
               {t("Folosește în postare", "Use in post")}
             </Button>
           </Modal>
